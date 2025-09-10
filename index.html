@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Repair Tool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- pdf-lib: A powerful library for creating and modifying PDFs -->
+    <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #loader {
+            border-top-color: #3498db;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl bg-white rounded-xl shadow-lg p-6 md:p-8 text-center">
+        <header class="mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">PDF Repair Tool</h1>
+            <p class="text-gray-500 mt-2">Attempt to fix corrupted or unreadable PDF files by rebuilding them.</p>
+        </header>
+
+        <!-- File Upload Section -->
+        <div id="upload-container">
+            <label for="pdf-upload" class="cursor-pointer group inline-block w-full max-w-lg border-2 border-dashed border-gray-300 rounded-lg p-8 hover:border-blue-500 transition duration-300">
+                <div class="flex flex-col items-center justify-center">
+                    <svg xmlns="http://www.w.org/2000/svg" class="h-12 w-12 text-gray-400 group-hover:text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <p class="mt-4 text-lg text-gray-600">Drag & drop your corrupted PDF here or</p>
+                    <p class="mt-2 text-blue-600 font-semibold">Click to select a file</p>
+                    <p id="file-name-display" class="mt-4 text-gray-700 font-medium"></p>
+                </div>
+            </label>
+            <input type="file" id="pdf-upload" class="hidden" accept=".pdf">
+        </div>
+
+        <!-- Processing UI -->
+        <div id="processing-ui" class="hidden mt-6">
+            <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-left mb-6">
+                <h3 class="font-bold text-blue-800">File Ready:</h3>
+                <p id="selected-file-info" class="text-blue-700 break-words"></p>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+                 <button id="repair-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg transition duration-300 shadow-md flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    Attempt Repair
+                </button>
+                <button id="reset-btn" class="w-full sm:w-auto bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-8 rounded-lg transition duration-300">
+                    Choose New File
+                </button>
+            </div>
+        </div>
+
+        <!-- Result Section -->
+        <div id="result-container" class="hidden mt-6">
+             <div class="bg-green-50 border border-green-200 rounded-lg p-6">
+                <h3 class="text-2xl font-bold text-green-800">Repair Attempt Successful!</h3>
+                <p class="text-green-700 mt-2">The PDF structure has been rebuilt. Download the new file to check the result.</p>
+                <button id="download-btn" class="mt-4 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition duration-300 shadow-md">
+                    Download Repaired PDF
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Info Footer -->
+    <div class="text-center mt-6 max-w-2xl text-gray-500 text-sm">
+        <strong>Disclaimer:</strong> This is a best-effort tool. It can fix common structural issues but cannot guarantee recovery for all types of PDF damage.
+    </div>
+
+    <!-- Loading Indicator -->
+    <div id="loading-overlay" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
+        <div class="flex flex-col items-center">
+            <div id="loader" class="w-16 h-16 border-4 border-gray-200 rounded-full"></div>
+            <p id="loader-text" class="text-white text-xl mt-4">Attempting repair...</p>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const uploadContainer = document.getElementById('upload-container');
+        const pdfUploadInput = document.getElementById('pdf-upload');
+        const fileNameDisplay = document.getElementById('file-name-display');
+        const processingUi = document.getElementById('processing-ui');
+        const selectedFileInfo = document.getElementById('selected-file-info');
+        const repairBtn = document.getElementById('repair-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const resultContainer = document.getElementById('result-container');
+        const downloadBtn = document.getElementById('download-btn');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loaderText = document.getElementById('loader-text');
+
+        let selectedFile = null;
+        let repairedPdfBytes = null;
+
+        // --- Event Listeners ---
+        pdfUploadInput.addEventListener('change', handleFileSelect);
+        repairBtn.addEventListener('click', attemptRepair);
+        resetBtn.addEventListener('click', resetUI);
+        downloadBtn.addEventListener('click', handleDownload);
+        
+        // --- Functions ---
+
+        function showModalAlert(title, message) {
+            let existingModal = document.getElementById('custom-alert-modal');
+            if (existingModal) existingModal.remove();
+
+            const modalOverlay = document.createElement('div');
+            modalOverlay.id = 'custom-alert-modal';
+            modalOverlay.className = 'fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4';
+            
+            const modalContent = document.createElement('div');
+            modalContent.className = 'bg-white rounded-lg shadow-xl p-6 w-full max-w-md text-center';
+            
+            const modalTitle = document.createElement('h2');
+            modalTitle.className = 'text-xl font-bold text-gray-800 mb-2';
+            modalTitle.textContent = title;
+
+            const modalMessage = document.createElement('p');
+            modalMessage.className = 'text-gray-600 mb-4';
+            modalMessage.textContent = message;
+            
+            const closeButton = document.createElement('button');
+            closeButton.className = 'bg-blue-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-blue-700 transition duration-300';
+            closeButton.textContent = 'OK';
+            closeButton.onclick = () => modalOverlay.remove();
+            
+            modalContent.appendChild(modalTitle);
+            modalContent.appendChild(modalMessage);
+            modalContent.appendChild(closeButton);
+            modalOverlay.appendChild(modalContent);
+            document.body.appendChild(modalOverlay);
+            closeButton.focus();
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (file.type !== 'application/pdf') {
+                showModalAlert('Invalid File Type', 'Please select a valid PDF file.');
+                return;
+            }
+            
+            selectedFile = file;
+            fileNameDisplay.textContent = `Selected: ${selectedFile.name}`;
+            selectedFileInfo.textContent = selectedFile.name;
+
+            uploadContainer.classList.add('hidden');
+            processingUi.classList.remove('hidden');
+            resultContainer.classList.add('hidden');
+        }
+
+        async function attemptRepair() {
+            if (!selectedFile) {
+                showModalAlert('No File Selected', 'Please select a PDF file first.');
+                return;
+            }
+
+            showLoader(true, 'Reading and rebuilding PDF...');
+
+            try {
+                const { PDFDocument } = PDFLib;
+                const fileBytes = await selectedFile.arrayBuffer();
+                
+                // Load the potentially corrupted document. 
+                // The `ignoreEncryption` option can help with some problematic files.
+                const pdfDoc = await PDFDocument.load(fileBytes, { ignoreEncryption: true });
+
+                // Create a new, clean document
+                const newPdfDoc = await PDFDocument.create();
+
+                // Get all page indices from the original document
+                const pageIndices = pdfDoc.getPageIndices();
+                
+                // Copy all pages from the original document to the new one
+                const copiedPages = await newPdfDoc.copyPages(pdfDoc, pageIndices);
+                copiedPages.forEach(page => newPdfDoc.addPage(page));
+
+                // Save the new document into a byte array
+                repairedPdfBytes = await newPdfDoc.save();
+                
+                showLoader(false);
+                processingUi.classList.add('hidden');
+                resultContainer.classList.remove('hidden');
+
+            } catch (error) {
+                console.error("PDF Repair Failed:", error);
+                showLoader(false);
+                showModalAlert(
+                    'Repair Failed', 
+                    'The tool could not process this PDF. The file may be too severely corrupted for this method to work. Please try a different tool.'
+                );
+                resetUI();
+            }
+        }
+        
+        function handleDownload() {
+            if (!repairedPdfBytes) {
+                showModalAlert('Error', 'No repaired file available to download.');
+                return;
+            }
+            const blob = new Blob([repairedPdfBytes], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `repaired-${selectedFile.name}`;
+            document.body.appendChild(a);
+a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function resetUI() {
+            selectedFile = null;
+            repairedPdfBytes = null;
+            pdfUploadInput.value = '';
+            fileNameDisplay.textContent = '';
+            
+            processingUi.classList.add('hidden');
+            resultContainer.classList.add('hidden');
+            uploadContainer.classList.remove('hidden');
+        }
+
+        function showLoader(show, message = 'Processing...') {
+            loaderText.textContent = message;
+            loadingOverlay.classList.toggle('hidden', !show);
+        }
+    </script>
+</body>
+</html>
